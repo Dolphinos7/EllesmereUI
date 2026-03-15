@@ -3697,6 +3697,351 @@ initFrame:SetScript("OnEvent", function(self)
         menu._anchorFrame = anchorFrame
     end
 
+    ---------------------------------------------------------------------------
+    --  ShowSpellGlowPanel: floating panel to configure per-spell glow for a
+    --  specific icon in a CDM bar. Opened by right-clicking an occupied slot
+    --  in the CDM bar options preview.
+    ---------------------------------------------------------------------------
+    local _spellGlowPanel = nil
+    local _spellGlowPanelAnchor = nil
+    local _spellGlowStyleMenu = nil
+    local function ShowSpellGlowPanel(anchorSlot, barData, spellID)
+        -- Toggle if same slot clicked again
+        if _spellGlowPanel and _spellGlowPanel:IsShown() and _spellGlowPanelAnchor == anchorSlot then
+            _spellGlowPanel:Hide()
+            _spellGlowPanelAnchor = nil
+            return
+        end
+        if _spellGlowPanel then _spellGlowPanel:Hide() end
+        if _spellPickerMenu then _spellPickerMenu:Hide() end
+        _spellGlowPanelAnchor = anchorSlot
+
+        local sid = tostring(spellID)
+        if not barData.spellGlows then barData.spellGlows = {} end
+
+        local function GetEntry()
+            if not barData.spellGlows[sid] then
+                barData.spellGlows[sid] = { enabled = false, style = 1, r = 1, g = 0.82, b = 0.1, classColor = false }
+            end
+            return barData.spellGlows[sid]
+        end
+
+        local mBgR  = EllesmereUI.DD_BG_R  or 0.075
+        local mBgG  = EllesmereUI.DD_BG_G  or 0.113
+        local mBgB  = EllesmereUI.DD_BG_B  or 0.141
+        local mBgA  = EllesmereUI.DD_BG_HA or 0.98
+        local mBrdA = EllesmereUI.DD_BRD_A or 0.20
+        local PP2 = EllesmereUI.PP
+
+        local PANEL_W    = 230
+        local PAD        = 12
+        local ICON_SZ    = 28
+        local ROW_H      = 30
+        local SWATCH_SZ  = 20
+        local SWATCH_PAD = 8
+
+        local panel = CreateFrame("Frame", nil, UIParent)
+        panel:SetFrameStrata("TOOLTIP")
+        panel:SetFrameLevel(300)
+        panel:SetClampedToScreen(true)
+        panel:EnableMouse(true)
+        panel:SetSize(PANEL_W, 10)
+
+        local bgTex = panel:CreateTexture(nil, "BACKGROUND")
+        bgTex:SetAllPoints()
+        bgTex:SetColorTexture(mBgR, mBgG, mBgB, mBgA)
+        EllesmereUI.MakeBorder(panel, 1, 1, 1, mBrdA, PP2)
+
+        -- Header: spell icon + name
+        local spellInfo = C_Spell.GetSpellInfo(spellID)
+        local spellName = (spellInfo and spellInfo.name) or "Unknown"
+        local spellIcon = (spellInfo and spellInfo.iconID) or 134400
+
+        local iconTex = panel:CreateTexture(nil, "ARTWORK")
+        iconTex:SetSize(ICON_SZ, ICON_SZ)
+        iconTex:SetPoint("TOPLEFT", panel, "TOPLEFT", PAD, -PAD)
+        iconTex:SetTexture(spellIcon)
+        iconTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+        local nameTxt = panel:CreateFontString(nil, "OVERLAY")
+        nameTxt:SetFont(FONT_PATH, 12, GetCDMOptOutline())
+        nameTxt:SetTextColor(1, 1, 1, 1)
+        nameTxt:SetPoint("LEFT", iconTex, "RIGHT", 8, 0)
+        nameTxt:SetPoint("RIGHT", panel, "RIGHT", -PAD, 0)
+        nameTxt:SetJustifyH("LEFT")
+        nameTxt:SetText(spellName)
+
+        local divY = PAD + ICON_SZ + 6
+        local divTex = panel:CreateTexture(nil, "ARTWORK")
+        divTex:SetHeight(1)
+        divTex:SetColorTexture(1, 1, 1, 0.10)
+        divTex:SetPoint("TOPLEFT",  panel, "TOPLEFT",  0, -divY)
+        divTex:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, -divY)
+
+        local yBase = divY + 8
+
+        local hlA   = EllesmereUI.DD_ITEM_HL_A or 0.08
+        local tDimR = EllesmereUI.TEXT_DIM_R or 0.7
+        local tDimG = EllesmereUI.TEXT_DIM_G or 0.7
+        local tDimB = EllesmereUI.TEXT_DIM_B or 0.7
+        local tDimA = EllesmereUI.TEXT_DIM_A or 0.85
+
+        -- Helper: build a full-width interactive row button (mirrors spell picker items)
+        local function MakeRow(yOff)
+            local row = CreateFrame("Button", nil, panel)
+            row:SetHeight(ROW_H)
+            row:SetPoint("TOPLEFT",  panel, "TOPLEFT",  1, -yOff)
+            row:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -1, -yOff)
+            row:SetFrameLevel(panel:GetFrameLevel() + 2)
+
+            local lbl = row:CreateFontString(nil, "OVERLAY")
+            lbl:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+            lbl:SetPoint("LEFT", 10, 0)
+            lbl:SetJustifyH("LEFT")
+            lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+            row._lbl = lbl
+
+            local hl = row:CreateTexture(nil, "ARTWORK")
+            hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0); hl:SetAlpha(0)
+            row._hl = hl
+
+            local val = row:CreateFontString(nil, "OVERLAY")
+            val:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+            val:SetPoint("RIGHT", -10, 0)
+            val:SetJustifyH("RIGHT")
+            val:SetTextColor(1, 1, 1, 1)
+            row._val = val
+
+            row:SetScript("OnEnter", function()
+                lbl:SetTextColor(1, 1, 1, 1)
+                hl:SetColorTexture(1, 1, 1, hlA); hl:SetAlpha(1)
+            end)
+            row:SetScript("OnLeave", function()
+                lbl:SetTextColor(tDimR, tDimG, tDimB, tDimA)
+                hl:SetAlpha(0)
+            end)
+
+            return row
+        end
+
+        -- ROW 1: Enable Glow toggle
+        local row1Y = yBase
+        local enableRow = MakeRow(row1Y)
+        enableRow._lbl:SetText("Enable Glow")
+        local function RefreshEnable()
+            local on = GetEntry().enabled
+            enableRow._val:SetText(on and "|cff00ff88ON|r" or "|cff888888OFF|r")
+        end
+        RefreshEnable()
+
+        -- ROW 2: Glow Style picklist + color swatch inline on the right
+        local row2Y = row1Y + ROW_H
+        local glowLabels, glowOrder = GetGlowStyleValues()
+        local styleRow = MakeRow(row2Y)
+        styleRow._lbl:SetText("Glow Style")
+        -- Shift val text left to leave room for the swatch
+        styleRow._val:ClearAllPoints()
+        styleRow._val:SetPoint("RIGHT", styleRow, "RIGHT", -(SWATCH_SZ + SWATCH_PAD * 2 + 2), 0)
+
+        -- Forward-declare so callbacks defined before their targets can reference each other
+        local updateSwatch
+        local RefreshClassRow
+        local RefreshDisabledState
+        local UpdateAnchorDot
+        local swatch
+
+        local function RefreshStyle()
+            local idx = GetEntry().style or 1
+            styleRow._val:SetText(glowLabels[idx] or ("Style " .. idx))
+        end
+        RefreshStyle()
+
+        -- Style picklist sub-menu: opens below the style row
+        local function OpenStyleMenu()
+            if not GetEntry().enabled then return end  -- blocked when glow is off
+            if _spellGlowStyleMenu and _spellGlowStyleMenu:IsShown() then
+                _spellGlowStyleMenu:Hide()
+                return
+            end
+
+            local sm = CreateFrame("Frame", nil, UIParent)
+            sm:SetFrameStrata("TOOLTIP")
+            sm:SetFrameLevel(400)
+            sm:SetClampedToScreen(true)
+            sm:EnableMouse(true)
+
+            local smBg = sm:CreateTexture(nil, "BACKGROUND")
+            smBg:SetAllPoints(); smBg:SetColorTexture(mBgR, mBgG, mBgB, 0.99)
+            EllesmereUI.MakeBorder(sm, 1, 1, 1, mBrdA, PP2)
+
+            local ITEM_H   = 24
+            local numItems = #glowOrder
+            sm:SetSize(PANEL_W - 2, numItems * ITEM_H + 4)
+            sm:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -(row2Y + ROW_H - 2))
+
+            for i, styleIdx in ipairs(glowOrder) do
+                local item = CreateFrame("Button", nil, sm)
+                item:SetHeight(ITEM_H)
+                item:SetPoint("TOPLEFT",  sm, "TOPLEFT",  1, -(2 + (i - 1) * ITEM_H))
+                item:SetPoint("TOPRIGHT", sm, "TOPRIGHT", -1, -(2 + (i - 1) * ITEM_H))
+                item:SetFrameLevel(sm:GetFrameLevel() + 2)
+
+                local ihl = item:CreateTexture(nil, "ARTWORK")
+                ihl:SetAllPoints(); ihl:SetColorTexture(1, 1, 1, 0); ihl:SetAlpha(0)
+
+                local itxt = item:CreateFontString(nil, "OVERLAY")
+                itxt:SetFont(FONT_PATH, 11, GetCDMOptOutline())
+                itxt:SetPoint("LEFT", 10, 0)
+                itxt:SetJustifyH("LEFT")
+                local styleName = glowLabels[styleIdx] or ("Style " .. styleIdx)
+                local isCurrent = (GetEntry().style or 1) == styleIdx
+                itxt:SetText(isCurrent and ("|cff00ff88" .. styleName .. "|r") or styleName)
+
+                item:SetScript("OnEnter", function()
+                    ihl:SetColorTexture(1, 1, 1, hlA); ihl:SetAlpha(1)
+                end)
+                item:SetScript("OnLeave", function()
+                    ihl:SetAlpha(0)
+                end)
+                item:SetScript("OnClick", function()
+                    GetEntry().style = styleIdx
+                    RefreshStyle()
+                    ns.BuildAllCDMBars()
+                    sm:Hide()
+                end)
+            end
+
+            sm:SetScript("OnUpdate", function(s)
+                if not s:IsMouseOver() and not panel:IsMouseOver() and IsMouseButtonDown("LeftButton") then
+                    s:Hide()
+                end
+            end)
+            sm:HookScript("OnHide", function(s) s:SetScript("OnUpdate", nil) end)
+            sm:Show()
+            _spellGlowStyleMenu = sm
+        end
+
+        styleRow:SetScript("OnClick", OpenStyleMenu)
+
+        -- Color swatch inline on the right end of row 2
+        if EllesmereUI.BuildColorSwatch then
+            swatch, updateSwatch = EllesmereUI.BuildColorSwatch(
+                panel, panel:GetFrameLevel() + 3,
+                function()
+                    local e = GetEntry()
+                    if e.classColor then
+                        local _, ct = UnitClass("player")
+                        if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then return cc.r, cc.g, cc.b end end
+                    end
+                    return e.r or 1, e.g or 0.82, e.b or 0.1
+                end,
+                function(r, g, b)
+                    local e = GetEntry()
+                    e.r, e.g, e.b = r, g, b
+                    e.classColor = false
+                    if RefreshClassRow then RefreshClassRow() end
+                    if RefreshDisabledState then RefreshDisabledState() end
+                    if UpdateAnchorDot then UpdateAnchorDot() end
+                    ns.BuildAllCDMBars()
+                end,
+                false, SWATCH_SZ)
+            swatch:SetPoint("RIGHT", panel, "TOPRIGHT", -SWATCH_PAD, -(row2Y + ROW_H / 2))
+        end
+
+        -- ROW 3: Class Color toggle
+        local row3Y = row2Y + ROW_H
+        local classRow = MakeRow(row3Y)
+        classRow._lbl:SetText("Class Color")
+        RefreshClassRow = function()
+            local on = GetEntry().classColor
+            classRow._val:SetText(on and "|cff00ff88ON|r" or "|cff888888OFF|r")
+            if updateSwatch then updateSwatch() end
+        end
+        RefreshClassRow()
+        classRow:SetScript("OnClick", function()
+            local e = GetEntry(); e.classColor = not e.classColor
+            RefreshClassRow()
+            if RefreshDisabledState then RefreshDisabledState() end
+            if UpdateAnchorDot then UpdateAnchorDot() end
+            ns.BuildAllCDMBars()
+        end)
+
+        -- Update anchor slot dot directly without waiting for a full bar rebuild
+        UpdateAnchorDot = function()
+            if not anchorSlot._glowDot then return end
+            local e = barData.spellGlows and barData.spellGlows[sid]
+            if e and e.enabled then
+                local cr, cg, cb = e.r or 1, e.g or 0.82, e.b or 0.1
+                if e.classColor then
+                    local _, ct = UnitClass("player")
+                    if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+                end
+                anchorSlot._glowDot:SetColorTexture(cr, cg, cb, 1)
+                anchorSlot._glowDot:Show()
+            else
+                anchorSlot._glowDot:Hide()
+            end
+        end
+
+        -- Dim and block interaction on style/class rows when glow is off;
+        -- also block swatch when glow is off or class color is on
+        RefreshDisabledState = function()
+            local e = GetEntry()
+            local glowOn = e.enabled
+            local classOn = e.classColor
+
+            styleRow:SetAlpha(glowOn and 1 or 0.4)
+            styleRow:EnableMouse(glowOn)
+
+            classRow:SetAlpha(glowOn and 1 or 0.4)
+            classRow:EnableMouse(glowOn)
+
+            if swatch then
+                local swatchActive = glowOn and not classOn
+                swatch:SetAlpha(swatchActive and 1 or 0.4)
+                swatch:EnableMouse(swatchActive)
+            end
+        end
+
+        -- Hook enable toggle to also refresh disabled state and dot
+        enableRow:SetScript("OnClick", function()
+            local e = GetEntry(); e.enabled = not e.enabled
+            RefreshEnable()
+            RefreshDisabledState()
+            UpdateAnchorDot()
+            ns.BuildAllCDMBars()
+        end)
+
+        RefreshDisabledState()
+
+        local totalH = row3Y + ROW_H + PAD
+        panel:SetHeight(totalH)
+
+        -- Position below anchor; SetClampedToScreen handles edge cases
+        panel:ClearAllPoints()
+        panel:SetPoint("TOP", anchorSlot, "BOTTOM", 0, -4)
+
+        -- Auto-close on click outside (keep open while style menu is visible)
+        panel:SetScript("OnUpdate", function(p)
+            local styleMenuOpen = _spellGlowStyleMenu and _spellGlowStyleMenu:IsShown()
+            if not p:IsMouseOver()
+                and not anchorSlot:IsMouseOver()
+                and not (styleMenuOpen and _spellGlowStyleMenu:IsMouseOver())
+                and IsMouseButtonDown("LeftButton") then
+                if styleMenuOpen then _spellGlowStyleMenu:Hide() end
+                p:Hide()
+            end
+        end)
+        panel:HookScript("OnHide", function(p)
+            p:SetScript("OnUpdate", nil)
+            if _spellGlowStyleMenu then _spellGlowStyleMenu:Hide() end
+            if _spellGlowPanelAnchor == anchorSlot then _spellGlowPanelAnchor = nil end
+        end)
+
+        panel:Show()
+        _spellGlowPanel = panel
+    end
+
     --- Build the live CDM bar preview in the content header (interactive)
     local function BuildCDMLivePreview(parent, yOff)
         local p = DB()
@@ -4150,6 +4495,14 @@ initFrame:SetScript("OnEvent", function(self)
             kbTxt:Hide()
             slot._keybindText = kbTxt
 
+            -- Glow indicator dot (shown in bottom-left corner when per-spell glow is enabled)
+            local glowDot = slot:CreateTexture(nil, "OVERLAY")
+            glowDot:SetSize(7, 7)
+            glowDot:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 2, 2)
+            glowDot:SetColorTexture(1, 0.82, 0.1, 1)
+            glowDot:Hide()
+            slot._glowDot = glowDot
+
             slot:SetScript("OnEnter", function()
                 if dragSlot then return end
                 -- Custom shapes: tint the shape border instead of square edges
@@ -4203,7 +4556,7 @@ initFrame:SetScript("OnEvent", function(self)
                     Refresh()
                     if _cdmPreview and _cdmPreview.Update then _cdmPreview:Update() end
                     UpdateCDMPreviewAndResize()
-                elseif button == "RightButton" or button == "LeftButton" then
+                elseif button == "LeftButton" then
                     local bd = SelectedCDMBar()
                     if not bd then return end
                     local si = self._slotIdx
@@ -4267,6 +4620,28 @@ initFrame:SetScript("OnEvent", function(self)
                                 UpdateCDMPreviewAndResize()
                             end)
                         end)
+                    end
+                elseif button == "RightButton" then
+                    -- Right-click on occupied slot: configure per-spell glow (buffs bars only)
+                    local bd = SelectedCDMBar()
+                    if not bd then return end
+                    if not (bd.barType == "buffs" or bd.key == "buffs") then return end
+                    local si = self._slotIdx
+                    local spellID
+                    if bd.customSpells then
+                        local t = bd.customSpells
+                        spellID = (t and t[si] and t[si] ~= 0) and t[si] or nil
+                    else
+                        local tLen = bd.trackedSpells and #bd.trackedSpells or 0
+                        if si >= 1 and si <= tLen then
+                            spellID = bd.trackedSpells[si]
+                        elseif bd.extraSpells then
+                            local eIdx = si - tLen
+                            spellID = bd.extraSpells[eIdx]
+                        end
+                    end
+                    if spellID and spellID ~= 0 then
+                        ShowSpellGlowPanel(self, bd, spellID)
                     end
                 end
             end)
@@ -4850,6 +5225,23 @@ initFrame:SetScript("OnEvent", function(self)
                         end
                     else
                         slot._keybindText:Hide()
+                    end
+                end
+
+                -- Glow indicator dot: show in bottom-left if per-spell glow is configured
+                if slot._glowDot then
+                    local dotSpellID = slot._previewSpellID
+                    local glowCfg = dotSpellID and bd.spellGlows and bd.spellGlows[tostring(dotSpellID)]
+                    if glowCfg and glowCfg.enabled and i <= count then
+                        local cr, cg, cb = glowCfg.r or 1, glowCfg.g or 0.82, glowCfg.b or 0.1
+                        if glowCfg.classColor then
+                            local _, ct = UnitClass("player")
+                            if ct then local cc = RAID_CLASS_COLORS[ct]; if cc then cr, cg, cb = cc.r, cc.g, cc.b end end
+                        end
+                        slot._glowDot:SetColorTexture(cr, cg, cb, 1)
+                        slot._glowDot:Show()
+                    else
+                        slot._glowDot:Hide()
                     end
                 end
 

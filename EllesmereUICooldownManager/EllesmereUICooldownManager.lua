@@ -724,6 +724,50 @@ local function ApplyActiveAnimation(icon, auraHandled, barData, barKey, activeAn
 end
 
 -------------------------------------------------------------------------------
+--  Per-spell glow wrapper
+--  If the icon's spell has a custom glow configured in barData.spellGlows,
+--  override the bar-level animation params before delegating to ApplyActiveAnimation.
+-------------------------------------------------------------------------------
+local function ApplyIconAnimation(icon, auraHandled, barData, barKey, activeAnim, animR, animG, animB, swAlpha)
+    local sid = icon._spellID
+    local pg = sid and barData.spellGlows and barData.spellGlows[tostring(sid)]
+    if pg and pg.enabled then
+        local cr, cg, cb = pg.r or 1, pg.g or 0.82, pg.b or 0.1
+        if pg.classColor then
+            local _, ct = UnitClass("player")
+            if ct then
+                local cc = RAID_CLASS_COLORS[ct]
+                if cc then cr, cg, cb = cc.r, cc.g, cc.b end
+            end
+        end
+        -- Drive per-spell glow directly, bypassing skipActiveAnim check in ApplyActiveAnimation
+        if auraHandled and not icon._perSpellGlowActive then
+            if icon._glowOverlay and not icon._procGlowActive then
+                print("[EUI Glow] START spellID=" .. tostring(sid) .. " style=" .. tostring(pg.style or 1))
+                StartNativeGlow(icon._glowOverlay, pg.style or 1, cr, cg, cb)
+                icon._perSpellGlowActive = true
+            end
+        elseif not auraHandled and icon._perSpellGlowActive then
+            if icon._glowOverlay and not icon._procGlowActive then
+                print("[EUI Glow] STOP spellID=" .. tostring(sid))
+                StopNativeGlow(icon._glowOverlay)
+                icon._perSpellGlowActive = false
+            end
+        end
+        -- Let base function handle _isActive/swipe; pass "none" so it doesn't start a conflicting glow
+        ApplyActiveAnimation(icon, auraHandled, barData, barKey, "none", cr, cg, cb, swAlpha)
+    else
+        -- No per-spell glow configured: clean up if it was previously active
+        if icon._perSpellGlowActive and icon._glowOverlay then
+            print("[EUI Glow] STOP (unconfigured) spellID=" .. tostring(sid))
+            StopNativeGlow(icon._glowOverlay)
+            icon._perSpellGlowActive = false
+        end
+        ApplyActiveAnimation(icon, auraHandled, barData, barKey, activeAnim, animR, animG, animB, swAlpha)
+    end
+end
+
+-------------------------------------------------------------------------------
 --  Stack count helper (aura applications text)
 --  Hooks blizzChild.Applications Show/Hide to mirror CDM's stack display onto
 --  our _stackText. CDM already handles secret values and only shows Applications
@@ -3881,7 +3925,7 @@ local function UpdateCustomBarIcons(barKey)
                     ourIcon._blizzChild = blizzChild
                 end
 
-                ApplyActiveAnimation(ourIcon, auraHandled, barData, barKey, activeAnim, animR, animG, animB, swAlpha)
+                ApplyIconAnimation(ourIcon, auraHandled, barData, barKey, activeAnim, animR, animG, animB, swAlpha)
 
                 -- Out-of-range overlay (skip buff bars -- buffs don't target enemies)
                 if not isBuffBarForOverride then
@@ -4915,7 +4959,7 @@ local function UpdateTrackedBarIcons(barKey)
                 end
 
                 -- Active state animation
-                ApplyActiveAnimation(ourIcon, auraHandled, barData, barKey, activeAnim, animR, animG, animB, swAlpha)
+                ApplyIconAnimation(ourIcon, auraHandled, barData, barKey, activeAnim, animR, animG, animB, swAlpha)
 
                 -- Out-of-range overlay (skip buff bars)
                 if not isBuffBarForOvr then
